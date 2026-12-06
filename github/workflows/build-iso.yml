@@ -1,0 +1,47 @@
+name: Build Guix installer ISO
+
+on:
+  workflow_dispatch:  
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - name: Install Guix
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget gpg xz-utils ca-certificates
+          cd /tmp
+          wget -q https://guix.gnu.org/install.sh -O guix-install.sh
+          chmod +x guix-install.sh
+          yes | sudo ./guix-install.sh
+          guix --version
+
+      - name: Show repo layout
+        run: ls -R . | head -50
+
+      - name: Build ISO
+        run: |
+          # If the repo's README uses different paths, edit these two.
+          guix time-machine -C ./guix/channels.scm -- \
+            system image -t iso9660 ./guix/installer.scm | tee build.log
+          ISO="$(tail -n1 build.log)"
+          cp "$ISO" "$GITHUB_WORKSPACE/guix-installer.iso"
+          ls -lh "$GITHUB_WORKSPACE/guix-installer.iso"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guix-installer-iso
+          path: guix-installer.iso
+          retention-days: 7
+          compression-level: 0
